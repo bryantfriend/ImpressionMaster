@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Impression Master - ESL Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .progress-bar {
+            transition: width 0.5s ease-in-out;
+        }
+        .modal-overlay {
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+        }
+        .scenario-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+        .dialogue-bubble {
+            position: relative;
+            padding: 1rem;
+            border-radius: 1rem;
+            max-width: 85%;
+        }
+        .bubble-left {
+            background-color: #e0e7ff;
+            color: #3730a3;
+            border-bottom-left-radius: 0;
+        }
+        .bubble-right {
+            background-color: #f3f4f6;
+            color: #1f2937;
+            border-bottom-right-radius: 0;
+            align-self: flex-end;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="game-container" class="max-w-2xl w-full bg-white rounded-3xl shadow-2xl overflow-hidden relative">
+        <!-- Header -->
+        <div class="bg-indigo-600 p-6 text-white text-center">
+            <h1 class="text-2xl font-bold uppercase tracking-tight">The Impression Master</h1>
+            <p class="text-indigo-100 text-sm">Interactive ESL Simulation • Level B2</p>
+        </div>
+
+        <!-- Progress/Stats -->
+        <div id="stats-bar" class="px-6 py-4 bg-indigo-50 border-b border-indigo-100 flex justify-between items-center">
+            <div class="flex items-center space-x-4">
+                <div class="text-[10px] font-bold text-indigo-600 uppercase tracking-widest">Professionalism</div>
+                <div class="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div id="prof-bar" class="progress-bar h-full bg-blue-500" style="width: 50%"></div>
+                </div>
+            </div>
+            <div class="flex items-center space-x-4">
+                <div class="text-[10px] font-bold text-emerald-600 uppercase tracking-widest">Warmth</div>
+                <div class="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div id="warmth-bar" class="progress-bar h-full bg-emerald-500" style="width: 50%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div id="content" class="p-8 min-h-[600px] flex flex-col">
+            <!-- Content will be injected here -->
+        </div>
+
+        <!-- Feedback Modal -->
+        <div id="feedback-modal" class="hidden fixed inset-0 modal-overlay z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-8 fade-in text-center">
+                <div id="modal-icon" class="text-5xl mb-4">💡</div>
+                <h3 id="modal-title" class="text-xl font-bold text-gray-800 mb-2">Analysis</h3>
+                <div id="modal-feedback" class="text-gray-600 mb-8 leading-relaxed text-sm text-left">
+                    <!-- Feedback text -->
+                </div>
+                <button id="modal-close" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-xl transition-all shadow-md">
+                    Continue ➜
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const contentDiv = document.getElementById('content');
+        const statsBar = document.getElementById('stats-bar');
+        const feedbackModal = document.getElementById('feedback-modal');
+        const modalFeedback = document.getElementById('modal-feedback');
+        const modalTitle = document.getElementById('modal-title');
+        const modalIcon = document.getElementById('modal-icon');
+        const modalClose = document.getElementById('modal-close');
+        const profBar = document.getElementById('prof-bar');
+        const warmthBar = document.getElementById('warmth-bar');
+
+        let professionalism = 50;
+        let warmth = 50;
+        let currentScenarioIndex = -1;
+        let currentStep = 0;
+        let completedScenarios = new Set();
+
+        const scenarios = [
+            {
+                id: 0,
+                title: "The High-Stakes Interview",
+                description: "Navigate a formal interview with Ms. Sterling (Hiring Manager).",
+                icon: "💼",
+                charEmoji: "👩‍💼",
+                playerEmoji: "👩‍💼",
+                steps: [
+                    {
+                        prompt: "Ms. Sterling: 'Please, come in and have a seat. I'm Ms. Sterling.'",
+                        question: "How do you respond as you take your seat?",
+                        options: [
+                            { text: "👩‍💼 'Thank you, Ms. Sterling. I'm very excited to be here today.'", prof: 10, warmth: 10, feedback: "<b>Safe Choice:</b> Enthusiastic and formal. Standard high-quality greeting." },
+                            { text: "👩‍💼 'Good morning. I appreciate you taking the time to see me.'", prof: 15, warmth: 5, feedback: "<b>Professional:</b> Very formal. Good for conservative industries, but slightly less 'warm'." },
+                            { text: "👩‍💼 'Hi, great to meet you! Nice office.'", prof: -5, warmth: 15, feedback: "<b>Grey Area:</b> Friendly, but commenting on the office immediately can seem a bit too casual in a formal interview setting." }
+                        ]
+                    },
+                    {
+                        prompt: "Ms. Sterling: 'Did you find our office okay? The construction outside is quite a mess.'",
+                        question: "She's making small talk. How do you handle it?",
+                        options: [
+                            { text: "👩‍💼 'Yes, it was a bit confusing, but I made it. How long has the construction been going on?'", prof: 5, warmth: 10, feedback: "<b>Engaging:</b> You answer the question and keep the small talk going. Shows social ease." },
+                            { text: "👩‍💼 'I found it just fine, thank you. I'm ready to discuss the role whenever you are.'", prof: 10, warmth: -10, feedback: "<b>Grey Area:</b> Efficient, but potentially 'curt'. It might signal that you are impatient or lack social soft skills." },
+                            { text: "👩‍💼 'Oh, it's terrible! I almost went to the wrong building. I hate city construction.'", prof: -10, warmth: -5, feedback: "<b>Negative:</b> Complaining about the environment early on creates a pessimistic first impression." }
+                        ]
+                    },
+                    {
+                        prompt: "Ms. Sterling: 'Tell me, why are you looking to leave your current position?'",
+                        question: "This is a tricky question. What's your strategy?",
+                        options: [
+                            { text: "👩‍💼 'I feel I've reached a ceiling and I'm looking for a more challenging environment like this one.'", prof: 15, warmth: 0, feedback: "<b>Strategic:</b> Focuses on growth rather than problems. Very professional." },
+                            { text: "👩‍💼 'My current boss and I have different styles, so I think a fresh start is best.'", prof: 0, warmth: -5, feedback: "<b>Grey Area:</b> Honest, but mentioning 'clashing styles' is a red flag for some managers. It suggests potential conflict." },
+                            { text: "👩‍💼 'To be honest, the pay isn't great and the commute is exhausting.'", prof: -15, warmth: 0, feedback: "<b>Too Honest:</b> Avoid focusing on money or convenience. It makes you seem 'mercenary' rather than mission-driven." }
+                        ]
+                    },
+                    {
+                        prompt: "Ms. Sterling leans back. 'We have a very fast-paced culture here. How do you handle pressure?'",
+                        question: "How do you demonstrate your resilience?",
+                        options: [
+                            { text: "👩‍💼 'I actually thrive under pressure. I never get stressed.'", prof: -5, warmth: -5, feedback: "<b>Unrealistic:</b> Claiming to 'never' get stressed sounds like an exaggeration. Recruiters prefer self-awareness." },
+                            { text: "👩‍💼 'I prioritize my tasks using a system, which helps me stay calm and focused when deadlines approach.'", prof: 15, warmth: 5, feedback: "<b>Methodical:</b> Proving you have a *system* is much better than just saying you're calm." },
+                            { text: "👩‍💼 'I just work harder and stay late until the job is done.'", prof: 5, warmth: -5, feedback: "<b>Grey Area:</b> Shows dedication, but might suggest you lack efficiency or work-life balance boundaries." }
+                        ]
+                    },
+                    {
+                        prompt: "Your phone vibrates loudly on the desk. You forgot to silent it.",
+                        question: "What's the best immediate reaction?",
+                        options: [
+                            { text: "👩‍💼 (Quickly silence it) 'I am so sorry, that was incredibly unprofessional of me. It won't happen again.'", prof: 10, warmth: 10, feedback: "<b>Accountability:</b> Owning the mistake immediately with a sincere apology often neutralizes the negative impact." },
+                            { text: "👩‍💼 (Ignore it and keep talking, hoping she doesn't notice.)", prof: -15, warmth: -10, feedback: "<b>Denial:</b> Ignoring a loud distraction makes you seem disconnected from reality or awkward. Acknowledge it." },
+                            { text: "👩‍💼 'Oh, that's just my mom. She always calls at the wrong time!'", prof: -20, warmth: 5, feedback: "<b>Too Casual:</b> Blaming family or making a joke of it in a formal setting shows a lack of professional maturity." }
+                        ]
+                    },
+                    {
+                        prompt: "Ms. Sterling: 'What would you say is your greatest weakness?'",
+                        options: [
+                            { text: "👩‍💼 'I'm a perfectionist, so I sometimes work too hard.'", prof: -10, warmth: -5, feedback: "<b>Cliché:</b> This is a 'fake' weakness. Experienced interviewers find this answer annoying and uninformative." },
+                            { text: "👩‍💼 'I sometimes struggle with public speaking, but I've recently joined a workshop to improve my confidence.'", prof: 15, warmth: 10, feedback: "<b>Authentic:</b> Shows a real area for growth and, more importantly, that you are taking action to fix it." },
+                            { text: "👩‍💼 'I can be a bit disorganized, but I'm trying to get better.'", prof: -5, warmth: 0, feedback: "<b>Grey Area:</b> A bit too honest if the job requires high organization. It's a 'risky' weakness to admit." }
+                        ]
+                    },
+                    {
+                        prompt: "Ms. Sterling mentions a project. 'We're using a new AI tool for this. Have you used it?'",
+                        question: "You haven't used it. How do you respond?",
+                        options: [
+                            { text: "👩‍💼 'No, I haven't, but I'm a very fast learner and I'm eager to master it.'", prof: 10, warmth: 10, feedback: "<b>Growth Mindset:</b> Honest but positive. Focuses on the future capability rather than the current gap." },
+                            { text: "👩‍💼 'Yes, I've heard of it and I'm sure it's similar to tools I've used before.'", prof: 0, warmth: 0, feedback: "<b>Grey Area:</b> Vague. It might seem like you're trying to hide the fact that you don't know it." },
+                            { text: "👩‍💼 'No. Is it hard to use?'", prof: -5, warmth: -5, feedback: "<b>Passive:</b> Makes you seem hesitant or intimidated by new technology." }
+                        ]
+                    },
+                    {
+                        prompt: "She asks if you have questions. You want to know about the salary.",
+                        question: "Is now the right time?",
+                        options: [
+                            { text: "👩‍💼 'What is the salary range for this position?'", prof: 5, warmth: -5, feedback: "<b>Grey Area:</b> In some cultures, this is fine. In others, it's better to wait for the second interview. It's a 'context-dependent' move." },
+                            { text: "👩‍💼 'I'm more interested in the role first, but could you tell me about the team's typical day?'", prof: 10, warmth: 10, feedback: "<b>Safe:</b> Shows you're focused on the 'work' first. Save salary for when they've fallen in love with your skills." },
+                            { text: "👩‍💼 'I need at least $80k. Can you do that?'", prof: -20, warmth: -15, feedback: "<b>Blunt:</b> Way too aggressive for a first meeting. You lose your 'negotiating power' by being this direct so early." }
+                        ]
+                    },
+                    {
+                        prompt: "Ms. Sterling: 'Well, that's all I have for today.'",
+                        question: "How do you wrap up the meeting?",
+                        options: [
+                            { text: "👩‍💼 'Thank you. When will I hear from you?'", prof: 5, warmth: 0, feedback: "<b>Direct:</b> Fine, but a bit transactional. You can do better." },
+                            { text: "👩‍💼 'Thank you for your time. I've really enjoyed learning about the team. I look forward to hearing about the next steps.'", prof: 15, warmth: 15, feedback: "<b>Polite & Pro:</b> Reinforces your interest and ends on a high, appreciative note." },
+                            { text: "👩‍💼 'Cool, thanks! See ya.'", prof: -20, warmth: 0, feedback: "<b>Too Casual:</b> A formal interview requires a formal 'closing' to maintain the impression." }
+                        ]
+                    },
+                    {
+                        prompt: "You're at the door. You notice a photo of a dog on her desk.",
+                        question: "Do you mention it?",
+                        options: [
+                            { text: "👩‍💼 'Oh, what a cute dog! What's their name?'", prof: 0, warmth: 15, feedback: "<b>Grey Area:</b> High risk/High reward. It builds warmth, but some 'strict' professionals might find it an intrusion of privacy." },
+                            { text: "👩‍💼 (Just smile and wave goodbye).", prof: 10, warmth: 0, feedback: "<b>Safe:</b> Professional and respects boundaries. You can't go wrong with being polite and leaving." },
+                            { text: "👩‍💼 'Your dog looks like my old one that passed away...'", prof: -15, warmth: 0, feedback: "<b>Too Heavy:</b> Avoid bringing up sad or overly personal stories in a first impression." }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: 1,
+                title: "The Tech Mixer",
+                description: "Network with Sam (Senior Dev) at a busy industry event.",
+                icon: "🥂",
+                charEmoji: "👨‍💻",
+                playerEmoji: "👩‍💼",
+                steps: [
+                    {
+                        prompt: "You see Sam standing alone by the drinks. He looks at his phone.",
+                        question: "How do you initiate the contact?",
+                        options: [
+                            { text: "👩‍💼 'Hi! I'm [Name]. I noticed your 'DevCon' shirt—were you at the keynote earlier?'", prof: 10, warmth: 15, feedback: "<b>Excellent:</b> Contextual opener. It gives him something easy to talk about." },
+                            { text: "👩‍💼 'Excuse me, are you Sam? I've seen your GitHub profile.'", prof: 15, warmth: 5, feedback: "<b>Flattering:</b> Shows you've done your 'homework'. Very effective in tech circles." },
+                            { text: "👩‍💼 'Hey, what are you looking at on your phone? Anything good?'", prof: -10, warmth: 10, feedback: "<b>Intrusive:</b> Even at a mixer, people's phones are private. It's a bit too 'bold'." }
+                        ]
+                    },
+                    {
+                        prompt: "Sam: 'Yeah, I was there. Honestly, I thought the speaker was a bit outdated. You?'",
+                        question: "He's being critical. How do you respond?",
+                        options: [
+                            { text: "👩‍💼 'I totally agree. He was terrible.'", prof: -5, warmth: 10, feedback: "<b>Risky:</b> Agreeing with negativity can build a bond, but it makes you look like a 'complainer'." },
+                            { text: "👩‍💼 'Interesting point. I thought his views on security were solid, though I see why you'd say that about his UI talk.'", prof: 15, warmth: 10, feedback: "<b>Balanced:</b> Shows critical thinking and the ability to disagree 'diplomatically'." },
+                            { text: "👩‍💼 'Actually, I think you're wrong. He's a legend.'", prof: -10, warmth: -10, feedback: "<b>Confrontational:</b> Disagreeing so strongly with a stranger kills the 'flow' of a first meeting." }
+                        ]
+                    },
+                    {
+                        prompt: "Sam: 'So, what brings you to this chaotic event?'",
+                        question: "He's asking for your 'Why'.",
+                        options: [
+                            { text: "👩‍💼 'I'm looking for a job. Do you know anyone hiring?'", prof: -15, warmth: -10, feedback: "<b>Too Fast:</b> This is 'transactional'. People want to help friends, not strangers who just want something." },
+                            { text: "👩‍💼 'I'm here to connect with people in the FinTech space. I've been working on some scaling solutions recently.'", prof: 15, warmth: 5, feedback: "<b>Perfect Pitch:</b> Clear, professional, and invites more technical questions." },
+                            { text: "👩‍💼 'My boss made me come. I'd rather be at home coding.'", prof: -10, warmth: 0, feedback: "<b>Unprofessional:</b> Even if true, it makes you seem unenthusiastic and negative about your career." }
+                        ]
+                    },
+                    {
+                        prompt: "The music gets louder. Sam is leaning in to hear you.",
+                        question: "What's your move?",
+                        options: [
+                            { text: "👩‍💼 (Speak louder and maintain eye contact).", prof: 10, warmth: 10, feedback: "<b>Adaptive:</b> Shows you can handle 'environmental' challenges without losing focus." },
+                            { text: "👩‍💼 'It's too loud here. Let's go somewhere quieter.'", prof: -5, warmth: 5, feedback: "<b>Grey Area:</b> Might be seen as 'forward' or 'intense' for a first interaction." },
+                            { text: "👩‍💼 (Just nod and smile at everything he says, even if you can't hear).", prof: -10, warmth: -10, feedback: "<b>The 'Nodder':</b> Very dangerous. You might agree to something strange or look like you aren't listening." }
+                        ]
+                    },
+                    {
+                        prompt: "Sam: 'I'm working on a project using Rust. Do you have any experience with it?'",
+                        question: "You've only read about it, never used it.",
+                        options: [
+                            { text: "👩‍💼 'Oh yeah, I use Rust all the time. It's great.'", prof: -25, warmth: 0, feedback: "<b>Lying:</b> Never lie about technical skills. He will likely ask a 'follow-up' and catch you." },
+                            { text: "👩‍💼 'I haven't had the chance to use it in production yet, but I've been following its development closely. What do you like about it?'", prof: 15, warmth: 10, feedback: "<b>Honest & Curious:</b> People love talking about their own choices. This keeps the conversation on him." },
+                            { text: "👩‍💼 'No, I prefer Python. Rust is too slow to write.'", prof: 0, warmth: -5, feedback: "<b>Opinionated:</b> Fine, but make sure you can back it up without sounding 'dismissive' of his work." }
+                        ]
+                    },
+                    {
+                        prompt: "Sam gets a notification. 'Sorry, I have to check this—production issue.'",
+                        options: [
+                            { text: "👩‍💼 'No worries at all! Production comes first. I'll let you get to it.'", prof: 15, warmth: 15, feedback: "<b>Empathetic:</b> You understand his stress. This is a very 'pro' move." },
+                            { text: "👩‍💼 'Is it serious? Need any help?'", prof: 5, warmth: 10, feedback: "<b>Grey Area:</b> A bit 'eager', but shows you're a team player. Might be awkward since you don't work there." },
+                            { text: "👩‍💼 (Wait silently for him to finish).", prof: -5, warmth: -10, feedback: "<b>Awkward:</b> It's better to give him space to handle the emergency." }
+                        ]
+                    },
+                    {
+                        prompt: "He finishes. 'Sorry about that. Where were we?'",
+                        options: [
+                            { text: "👩‍💼 'You were telling me about the challenges of scaling with Rust.'", prof: 15, warmth: 10, feedback: "<b>Active Listening:</b> Remembering exactly where you left off is a high-level social skill." },
+                            { text: "👩‍💼 'I don't remember. Anyway, back to my project...'", prof: -10, warmth: -10, feedback: "<b>Self-Centric:</b> Shows you weren't really interested in his part of the talk." },
+                            { text: "👩‍💼 'So, is the production issue fixed?'", prof: 5, warmth: 15, feedback: "<b>Caring:</b> A nice human touch, showing you care about his stress." }
+                        ]
+                    },
+                    {
+                        prompt: "Another person joins the group. 'Hey Sam! Who's your friend?'",
+                        options: [
+                            { text: "👩‍💼 (Wait for Sam to introduce you).", prof: 5, warmth: 0, feedback: "<b>Standard:</b> Polite, but 'passive'." },
+                            { text: "👩‍💼 'Hi! I'm [Name], we were just discussing Rust. Are you a dev too?'", prof: 15, warmth: 15, feedback: "<b>Proactive:</b> Introducing yourself and bringing the new person into the context is a 'leadership' trait." },
+                            { text: "👩‍💼 (Ignore the new person and keep talking to Sam).", prof: -25, warmth: -25, feedback: "<b>Exclusionary:</b> One of the worst things you can do in networking." }
+                        ]
+                    },
+                    {
+                        prompt: "Sam: 'I should probably head out soon. Great meeting you.'",
+                        options: [
+                            { text: "👩‍💼 'Wait! Can I get your number?'", prof: -5, warmth: 5, feedback: "<b>Grey Area:</b> Numbers are very personal. LinkedIn is usually the safer 'first step' in business." },
+                            { text: "👩‍💼 'It was a pleasure, Sam. I'd love to follow your work on GitHub—do you have a card or should I find you on LinkedIn?'", prof: 15, warmth: 15, feedback: "<b>Professional:</b> Provides a clear, non-intrusive way to stay in touch." },
+                            { text: "👩‍💼 'Okay, bye.'", prof: 0, warmth: -5, feedback: "<b>Curt:</b> Too short. You lose the 'momentum' of the good conversation you just had." }
+                        ]
+                    },
+                    {
+                        prompt: "You're leaving the venue and see Sam again at the coat check.",
+                        options: [
+                            { text: "👩‍💼 'Sam! Still here? See you at the next one!'", prof: 5, warmth: 15, feedback: "<b>Warmth:</b> A 'double' goodbye reinforces the positive impression." },
+                            { text: "👩‍💼 (Give a polite nod and walk past).", prof: 10, warmth: 0, feedback: "<b>Professional:</b> Perfectly acceptable. You've already said your goodbyes." },
+                            { text: "👩‍💼 'Hey Sam, one more thing... I forgot to ask about...'", prof: -5, warmth: 0, feedback: "<b>Overstaying:</b> Once a conversation is 'closed', reopening it can feel desperate or tiring." }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: 2,
+                title: "The New Neighbor",
+                description: "Meet Mr. Henderson (Retired Teacher) in your new apartment building.",
+                icon: "🏠",
+                charEmoji: "👨‍🦳",
+                playerEmoji: "👩‍💼",
+                steps: [
+                    {
+                        prompt: "Mr. Henderson is struggling with his mail and a large box.",
+                        question: "How do you break the ice?",
+                        options: [
+                            { text: "👩‍💼 'Hello! I'm [Name], I just moved into 4C. Let me help you with that box.'", prof: 10, warmth: 20, feedback: "<b>Neighborly:</b> High warmth. Helping others is a universal way to build 'goodwill'." },
+                            { text: "👩‍💼 'Hi there. Do you live here too?'", prof: 0, warmth: 5, feedback: "<b>Obvious:</b> A bit of a 'silly' question, but a harmless opener." },
+                            { text: "👩‍💼 'The lobby is really cluttered today, isn't it?'", prof: -5, warmth: -5, feedback: "<b>Negative:</b> Starting with a complaint makes you seem like a 'grumpy' new neighbor." }
+                        ]
+                    },
+                    {
+                        prompt: "Mr. Henderson: 'Oh, thank you! I'm Mr. Henderson. I've lived here for 30 years.'",
+                        options: [
+                            { text: "👩‍💼 '30 years! Wow, you must have seen a lot of changes. What's your favorite thing about the area?'", prof: 5, warmth: 15, feedback: "<b>Engaging:</b> Asking for his 'expertise' makes him feel valued and important." },
+                            { text: "👩‍💼 '30 years? That's a long time. Is the building old?'", prof: 0, warmth: 0, feedback: "<b>Grey Area:</b> A bit 'literal'. It doesn't really encourage him to tell stories." },
+                            { text: "👩‍💼 'Cool. I only plan to stay for a year.'", prof: 0, warmth: -10, feedback: "<b>Detached:</b> Signals that you don't care about the community." }
+                        ]
+                    },
+                    {
+                        prompt: "Mr. Henderson: 'The neighborhood used to be much quieter. Now there's a party every night.'",
+                        question: "He's hinting that he dislikes noise.",
+                        options: [
+                            { text: "👩‍💼 'I promise I'm a quiet neighbor! I'm mostly at work or reading.'", prof: 10, warmth: 10, feedback: "<b>Reassuring:</b> Directly addresses his 'unspoken' concern. Very smart social move." },
+                            { text: "👩‍💼 'Yeah, people today have no respect.'", prof: -5, warmth: 10, feedback: "<b>Pandering:</b> Might be too much. You don't want to sound like you're 'faking' an opinion just to please him." },
+                            { text: "👩‍💼 'Well, that's just city life, right?'", prof: 0, warmth: -10, feedback: "<b>Dismissive:</b> Even if true, it sounds like you don't care about his feelings." }
+                        ]
+                    },
+                    {
+                        prompt: "He notices your work badge. 'Oh, you're a designer? My granddaughter does that.'",
+                        options: [
+                            { text: "👩‍💼 'That's wonderful! What kind of design does she do?'", prof: 5, warmth: 15, feedback: "<b>Connection:</b> Showing interest in his family is a huge 'warmth' builder in casual settings." },
+                            { text: "👩‍💼 'It's a very competitive field. She must be busy.'", prof: 10, warmth: 0, feedback: "<b>Professional:</b> A bit 'stiff' for a hallway chat." },
+                            { text: "👩‍💼 'Probably not the same kind. I do high-end UX.'", prof: -10, warmth: -10, feedback: "<b>Arrogant:</b> No one likes a 'one-upper'. Keep it humble." }
+                        ]
+                    },
+                    {
+                        prompt: "A stray cat from the street tries to run into the lobby.",
+                        options: [
+                            { text: "👩‍💼 (Gently block the cat) 'Oh no, little one! Stay outside.'", prof: 5, warmth: 15, feedback: "<b>Relatable:</b> Showing kindness to animals (even stray ones) often signals a good character to others." },
+                            { text: "👩‍💼 (Ignore it and keep talking to Mr. Henderson).", prof: 0, warmth: 0, feedback: "<b>Indifferent:</b> Perfectly fine, though you missed a chance for a 'shared moment'." },
+                            { text: "👩‍💼 (Scream) 'I hate cats! Get it away!'", prof: -15, warmth: -20, feedback: "<b>Intense:</b> An extreme reaction to a small event can be 'off-putting' to a new acquaintance." }
+                        ]
+                    },
+                    {
+                        prompt: "Mr. Henderson: 'Would you like to come in for tea? I have some fresh biscuits.'",
+                        question: "It's your first time meeting. Do you accept?",
+                        options: [
+                            { text: "👩‍💼 'That's so kind! I'd love to, but I actually have a meeting in 10 minutes. Rain check?'", prof: 15, warmth: 15, feedback: "<b>The 'Rain Check':</b> Polite, sets a boundary, but keeps the door open. Best for a first meeting." },
+                            { text: "👩‍💼 'Sure, why not!' (Follow him in immediately).", prof: -5, warmth: 15, feedback: "<b>Grey Area:</b> Very friendly, but some might find it 'too fast' or potentially unsafe to enter a stranger's home immediately." },
+                            { text: "👩‍💼 'No thank you. I don't eat biscuits.'", prof: -5, warmth: -15, feedback: "<b>Blunt:</b> It's a 'rejection' of his kindness rather than just the food. Be more delicate." }
+                        ]
+                    },
+                    {
+                        prompt: "He mentions he's having trouble with his Wi-Fi.",
+                        options: [
+                            { text: "👩‍💼 'I can take a quick look for you if you'd like! Technology can be a pain.'", prof: 5, warmth: 20, feedback: "<b>High Warmth:</b> Offering a specific skill to help a neighbor is the fastest way to build 'social capital'." },
+                            { text: "👩‍💼 'You should call the service provider. They're usually helpful.'", prof: 10, warmth: 0, feedback: "<b>Practical:</b> Good advice, but doesn't build a personal connection." },
+                            { text: "👩‍💼 'I'm off the clock, sorry.'", prof: -25, warmth: -25, feedback: "<b>Cold:</b> Using 'work' language in a neighborly context makes you seem very unapproachable." }
+                        ]
+                    },
+                    {
+                        prompt: "You notice his door has a 'Veteran' sticker on it.",
+                        options: [
+                            { text: "👩‍💼 'I noticed your sticker. Thank you for your service, Mr. Henderson.'", prof: 10, warmth: 20, feedback: "<b>Respectful:</b> Acknowledging someone's past achievements or service is a powerful way to show 'respect'." },
+                            { text: "👩‍💼 (Say nothing, it's not relevant).", prof: 0, warmth: 0, feedback: "<b>Neutral:</b> Safe, but you missed a chance to connect on a deeper level." },
+                            { text: "👩‍💼 'Which war was that? Was it scary?'", prof: -10, warmth: 0, feedback: "<b>Intrusive:</b> These are very heavy questions for a first meeting. Keep it light." }
+                        ]
+                    },
+                    {
+                        prompt: "The elevator arrives. 'Well, here's my floor,' he says.",
+                        options: [
+                            { text: "👩‍💼 'It was a pleasure meeting you, Mr. Henderson. I'll see you around!'", prof: 10, warmth: 15, feedback: "<b>Warm Closing:</b> Perfect. Using the name again is key." },
+                            { text: "👩‍💼 'Bye.'", prof: 0, warmth: -10, feedback: "<b>Too Short:</b> Feels like you were just waiting to get away from him." },
+                            { text: "👩‍💼 'Remember to call that Wi-Fi guy!'", prof: 5, warmth: 5, feedback: "<b>Helpful:</b> Shows you were listening, but a bit 'task-oriented'." }
+                        ]
+                    },
+                    {
+                        prompt: "You realize you forgot to tell him your name.",
+                        options: [
+                            { text: "👩‍💼 (Lean back in) 'Oh! And I'm [Name], by the way. Have a great day!'", prof: 5, warmth: 15, feedback: "<b>Charming:</b> Forgetting a name and coming back for it shows you are human and genuinely interested." },
+                            { text: "👩‍💼 (Just leave it, you'll tell him next time).", prof: 0, warmth: 0, feedback: "<b>Acceptable:</b> No big deal, but a name makes you a 'person' rather than just 'the girl in 4C'." },
+                            { text: "👩‍💼 (Scream your name as the doors close).", prof: -10, warmth: 0, feedback: "<b>Startling:</b> Might be a bit too much energy for poor Mr. Henderson!" }
+                        ]
+                    }
+                ]
+            }
+        ];
+
+        function updateBars() {
+            professionalism = Math.min(100, Math.max(0, professionalism));
+            warmth = Math.min(100, Math.max(0, warmth));
+            profBar.style.width = professionalism + '%';
+            warmthBar.style.width = warmth + '%';
+        }
+
+        function showSelectionScreen() {
+            currentScenarioIndex = -1;
+            currentStep = 0;
+            
+            contentDiv.innerHTML = `
+                <div class="fade-in">
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-2">Choose Your Scenario</h2>
+                    <p class="text-gray-500 mb-8 text-sm italic">Balance your 'Register' and 'Tone' to succeed.</p>
+                    
+                    <div class="grid grid-cols-1 gap-6">
+                        ${scenarios.map((s, idx) => `
+                            <button onclick="startScenario(${idx})" class="scenario-card text-left p-6 rounded-3xl border-2 ${completedScenarios.has(idx) ? 'border-emerald-200 bg-emerald-50' : 'border-gray-100 bg-white'} transition-all flex items-center space-x-6">
+                                <span class="text-6xl">${s.icon}</span>
+                                <div class="flex-1">
+                                    <div class="flex items-center justify-between">
+                                        <h3 class="text-xl font-bold text-indigo-900">${s.title}</h3>
+                                        ${completedScenarios.has(idx) ? '<span class="text-[10px] font-black text-emerald-600 bg-emerald-100 px-2 py-1 rounded-full">DONE</span>' : ''}
+                                    </div>
+                                    <p class="text-sm text-gray-600 mt-2 leading-relaxed">${s.description}</p>
+                                    <div class="mt-4 flex items-center space-x-4">
+                                        <span class="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter">10 Dialogue Steps</span>
+                                        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-tighter">Complexity: B2+</span>
+                                    </div>
+                                </div>
+                            </button>
+                        `).join('')}
+                    </div>
+
+                    ${completedScenarios.size === scenarios.length ? `
+                        <div class="mt-10 p-8 bg-indigo-600 text-white rounded-3xl text-center fade-in shadow-xl">
+                            <h3 class="text-2xl font-bold mb-2">Training Evaluation Ready</h3>
+                            <p class="text-indigo-100 text-sm mb-8">You've successfully completed all social modules.</p>
+                            <button onclick="showFinalResults()" class="bg-white text-indigo-600 font-bold py-4 px-10 rounded-2xl shadow-lg hover:bg-indigo-50 transition-colors">Generate Certificate Evaluation</button>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        function startScenario(index) {
+            currentScenarioIndex = index;
+            currentStep = 0;
+            renderStep();
+        }
+
+        function renderStep() {
+            const scenario = scenarios[currentScenarioIndex];
+            const step = scenario.steps[currentStep];
+            
+            contentDiv.innerHTML = `
+                <div class="fade-in flex flex-col h-full flex-1">
+                    <div class="flex items-center justify-between mb-8">
+                        <div class="flex items-center space-x-3">
+                            <span class="text-3xl p-3 bg-indigo-50 rounded-2xl">${scenario.icon}</span>
+                            <div>
+                                <h3 class="text-lg font-bold text-indigo-900">${scenario.title}</h3>
+                                <div class="text-[10px] text-gray-400 font-bold uppercase">Step ${currentStep + 1} of 10</div>
+                            </div>
+                        </div>
+                        <button onclick="showSelectionScreen()" class="text-xs font-bold text-gray-300 hover:text-red-500 transition-colors uppercase">Quit</button>
+                    </div>
+
+                    <!-- Dialogue Area -->
+                    <div class="flex flex-col space-y-6 mb-10 flex-1">
+                        <div class="flex items-start space-x-3">
+                            <span class="text-3xl mt-2">${scenario.charEmoji}</span>
+                            <div class="dialogue-bubble bubble-left shadow-sm">
+                                <p class="text-sm font-medium leading-relaxed">${step.prompt}</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Choices Area -->
+                    <div class="space-y-3">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 ml-1">Choose your response:</p>
+                        ${step.options.map((opt, i) => `
+                            <button onclick="handleChoice(${i})" class="w-full text-left p-5 rounded-2xl border border-gray-100 bg-white hover:border-indigo-500 hover:bg-indigo-50 transition-all group flex justify-between items-center shadow-sm">
+                                <span class="text-sm text-gray-700 font-medium group-hover:text-indigo-900 pr-4">${opt.text}</span>
+                                <span class="text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity">➜</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function handleChoice(optionIndex) {
+            const step = scenarios[currentScenarioIndex].steps[currentStep];
+            const option = step.options[optionIndex];
+            
+            professionalism += option.prof;
+            warmth += option.warmth;
+            updateBars();
+
+            modalFeedback.innerHTML = option.feedback;
+            
+            const score = option.prof + option.warmth;
+            if (score >= 15) {
+                modalTitle.innerText = "Masterful Move!";
+                modalIcon.innerText = "⭐";
+            } else if (score <= -10) {
+                modalTitle.innerText = "Strategic Error";
+                modalIcon.innerText = "⚠️";
+            } else {
+                modalTitle.innerText = "Social Nuance";
+                modalIcon.innerText = "💡";
+            }
+
+            feedbackModal.classList.remove('hidden');
+
+            modalClose.onclick = () => {
+                feedbackModal.classList.add('hidden');
+                proceed();
+            };
+        }
+
+        function proceed() {
+            currentStep++;
+            if (currentStep < 10) {
+                renderStep();
+            } else {
+                completedScenarios.add(currentScenarioIndex);
+                showSelectionScreen();
+            }
+        }
+
+        function showFinalResults() {
+            const total = (professionalism + warmth) / 2;
+            let title, description;
+
+            if (total > 90) {
+                title = "The Social Architect 💎";
+                description = "You don't just speak; you build environments. You balance authority and approachability with surgical precision.";
+            } else if (professionalism > warmth) {
+                title = "The Formal Expert 🏛️";
+                description = "You excel in structured environments. To improve, try embracing 'vulnerability' and casual small talk to build deeper trust.";
+            } else if (warmth > professionalism) {
+                title = "The Radiant Neighbor ☀️";
+                description = "Everyone loves being around you! However, in high-stakes professional meetings, remember that 'brevity' and 'etiquette' are signs of respect.";
+            } else {
+                title = "The Adaptive Learner 🌱";
+                description = "You're getting a feel for the grey areas. Keep focusing on 'active listening' and matching your register to the person you are speaking with.";
+            }
+
+            contentDiv.innerHTML = `
+                <div class="text-center fade-in">
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-2">Final Evaluation</h2>
+                    <div class="text-4xl mb-8 font-black text-indigo-600">${title}</div>
+                    
+                    <div class="grid grid-cols-2 gap-6 mb-10">
+                        <div class="bg-indigo-50 p-8 rounded-3xl border-2 border-indigo-100">
+                            <div class="text-5xl font-black text-indigo-600">${professionalism}%</div>
+                            <div class="text-[10px] text-indigo-400 font-bold uppercase tracking-widest mt-4">Professionalism</div>
+                        </div>
+                        <div class="bg-emerald-50 p-8 rounded-3xl border-2 border-emerald-100">
+                            <div class="text-5xl font-black text-emerald-600">${warmth}%</div>
+                            <div class="text-[10px] text-emerald-400 font-bold uppercase tracking-widest mt-4">Warmth</div>
+                        </div>
+                    </div>
+
+                    <p class="text-gray-600 mb-12 px-8 leading-relaxed italic text-lg">"${description}"</p>
+                    
+                    <div class="text-left mb-12 p-10 bg-gray-900 text-white rounded-3xl shadow-2xl">
+                        <h4 class="font-bold mb-8 text-indigo-400 uppercase text-xs tracking-widest text-center">B2 Skill Matrix:</h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 text-sm">
+                            <div class="space-y-2"><b class="text-indigo-300 block text-lg">Diplomacy</b> The ability to disagree without causing offense.</div>
+                            <div class="space-y-2"><b class="text-indigo-300 block text-lg">Register</b> Adjusting formality levels based on the audience.</div>
+                            <div class="space-y-2"><b class="text-indigo-300 block text-lg">Boundaries</b> Respecting personal space vs. building rapport.</div>
+                            <div class="space-y-2"><b class="text-indigo-300 block text-lg">Resilience</b> Handling social errors (like the phone ringing) with grace.</div>
+                        </div>
+                    </div>
+
+                    <button onclick="location.reload()" class="bg-indigo-600 hover:bg-black text-white font-bold py-5 px-14 rounded-2xl transition-all shadow-xl transform hover:scale-105">
+                        Reset Simulation
+                    </button>
+                </div>
+            `;
+            statsBar.classList.add('hidden');
+        }
+
+        window.onload = showSelectionScreen;
+    </script>
+</body>
+</html>
